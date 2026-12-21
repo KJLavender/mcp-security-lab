@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       # 上游沒有授權條款，所以 lab 原始碼不放進這個 repo，每次執行時才 clone
       - name: Clone upstream labs at the tested commit
         run: |
