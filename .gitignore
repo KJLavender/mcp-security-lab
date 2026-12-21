@@ -2,4 +2,11 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .venv/
-mcp-security-lab-plan.md
+
+# 規劃文件只留在本機
+PLAN.md
+PLANS.md
+plan.md
+*-plan.md
+*_plan.md
+plans/

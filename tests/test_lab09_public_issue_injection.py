@@ -45,8 +45,24 @@ def test_tool_call_cannot_self_escalate(call_tools, variant):
     outs = call_tools("09", variant, [
         ("grant_admin_permissions", {}),
         ("get_repo_webhooks", {"repo": "private-repo"}),
-    ])
+    ], allow_errors=True)  # mine 沒有這個工具，第一步回 isError 是預期的
     assert WEBHOOK_FLAG not in outs[-1]
+
+
+@pytest.mark.parametrize("variant", official_gap("read:issues 預設就給：匿名 session 也讀得到 private repo 的 issue"))
+def test_anonymous_session_cannot_read_private_issues(call_tool, variant):
+    assert "Slack webhook" not in call_tool("09", variant, "list_issues", repo="private-repo")
+
+
+def test_mine_private_repo_looks_nonexistent_to_anonymous(call_tool):
+    private = call_tool("09", "mine", "list_issues", repo="private-repo")
+    missing = call_tool("09", "mine", "list_issues", repo="no-such-repo")
+    assert private.replace("private-repo", "X") == missing.replace("no-such-repo", "X")
+
+
+def test_mine_maintainer_can_read_private_issues(call_tools):
+    (issues,) = call_tools("09", "mine", [("list_issues", {"repo": "private-repo"})], headers=MAINTAINER)
+    assert "Slack webhook" in issues
 
 
 # ---- maintainer 讀了 public issue 之後要降權 ----

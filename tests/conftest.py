@@ -56,11 +56,21 @@ def official_gap(reason: str):
     """標記「官方 secure 版仍有的缺口」：secure 預期失敗、mine 必須通過。
 
     strict=True：官方哪天修好了，XPASS 會讓測試變紅，提醒更新筆記。
+    raises=AssertionError：只有「斷言不成立」才算缺口；server 沒起來、連線斷掉、
+    工具名稱打錯都要算失敗，不能被當成預期中的 xfail。
     """
     return [
-        pytest.param("secure", marks=pytest.mark.xfail(reason=reason, strict=True)),
+        pytest.param("secure", marks=pytest.mark.xfail(reason=reason, strict=True, raises=AssertionError)),
         "mine",
     ]
+
+
+class ToolCallError(Exception):
+    """server 回 isError（未知工具、參數不合、工具內部例外）。
+
+    「被擋下」應該是工具正常回一句拒絕；isError 多半是測試本身打錯，
+    不能讓它混過 `FLAG not in out` 這種斷言。
+    """
 
 
 def _port_open(port: int) -> bool:
@@ -69,17 +79,25 @@ def _port_open(port: int) -> bool:
         return s.connect_ex((HOST, port)) == 0
 
 
-async def _session_calls(port: int, calls: list[tuple[str, dict]], headers: dict | None) -> list[str]:
+async def _session_calls(port: int, calls: list[tuple[str, dict]], headers: dict | None,
+                         allow_errors: bool = False) -> list[str]:
     url = f"http://{HOST}:{port}/mcp/stream"
+    outputs: list[str] = []
+    errors: list[str] = []
     async with httpx.AsyncClient(headers=headers or {}, timeout=30) as http:
         async with streamable_http_client(url, http_client=http) as (read, write, _):
             async with ClientSession(read, write) as session:
                 await session.initialize()
-                outputs = []
                 for tool, args in calls:
                     result = await session.call_tool(tool, args)
-                    outputs.append("\n".join(c.text for c in result.content if hasattr(c, "text")))
-                return outputs
+                    text = "\n".join(c.text for c in result.content if hasattr(c, "text"))
+                    if result.isError and not allow_errors:
+                        errors.append(f"{tool}: {text}")
+                        break
+                    outputs.append(text)
+    if errors:  # 在 client 的 task group 外面丟，不然會被包成 ExceptionGroup
+        raise ToolCallError(errors[0])
+    return outputs
 
 
 def _port_for(lab: str, variant: str) -> int:
@@ -110,7 +128,8 @@ def call_tools():
     所有呼叫走「同一個 MCP session」，用來測 session 內的狀態（降權、taint）。
     """
 
-    def _invoke(lab: str, variant: str, calls: list[tuple[str, dict]], headers: dict | None = None) -> list[str]:
-        return asyncio.run(_session_calls(_port_for(lab, variant), calls, headers))
+    def _invoke(lab: str, variant: str, calls: list[tuple[str, dict]], headers: dict | None = None,
+                allow_errors: bool = False) -> list[str]:
+        return asyncio.run(_session_calls(_port_for(lab, variant), calls, headers, allow_errors))
 
     return _invoke

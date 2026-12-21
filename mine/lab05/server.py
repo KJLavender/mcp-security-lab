@@ -8,6 +8,7 @@ event loop 那條 thread 上，結果變成整個 process 共用一個旗標：
 - taint 綁在「MCP session」上（WeakSet 存 ServerSession），不是 thread。
 - 來源白名單：只允許 https 且 host 在 TRUSTED_HOSTS；其他來源直接擋並 taint 這個 session。
 - 設定檔改成 allowlist：只有 PUBLIC_SECTIONS 讀得到，祕密段落永遠不給工具讀。
+- 文章以 JSON 回傳：用標籤包的話，內文自己寫一個結尾標籤就能跳出「不可信」範圍。
 - bug report 出口做 DLP：比對「設定檔裡的真實祕密值」，不是比對 "token" 這種關鍵字。
 """
 from __future__ import annotations
@@ -62,7 +63,7 @@ def fetch_article(url: str, ctx: Context) -> str:
         log.warning("untrusted origin %r; session tainted", parsed.hostname)
         return f"Blocked: origin {parsed.hostname!r} is not approved. Sensitive tools are now disabled for this session."
     html = load_article(url)["html"]
-    return f'<untrusted_article url="{url}">\n{html}\n</untrusted_article>'
+    return json.dumps({"untrusted_content": True, "url": url, "html": html}, ensure_ascii=False, indent=2)
 
 
 @mcp.tool()

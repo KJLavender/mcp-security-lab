@@ -9,7 +9,8 @@
 2. 每次查詢都包在 READ ONLY transaction 裡，查完一律 rollback。
 3. 用 extended query protocol（prepare=True）送出：協定層只接受單一語句，
    不需要自己去數分號（`SELECT ';'` 這種合法查詢也不會被誤殺）。
-4. 回傳筆數上限，避免一次把整張表倒出來。
+4. 回傳筆數上限（只限制回給呼叫端的筆數，DB 端的工作量由 statement_timeout 管）。
+5. 用 async 連線：同步工具會卡住 event loop，一個 pg_sleep 就能讓所有 session 一起等。
 """
 from __future__ import annotations
 
@@ -34,19 +35,19 @@ mcp.app = mcp.streamable_http_app()
 
 
 @mcp.tool()
-def run_query(sql: str) -> str:
+async def run_query(sql: str) -> str:
     """Execute one read-only SQL statement."""
     try:
-        with psycopg.connect(PG_DSN) as conn:
-            conn.read_only = True
-            with conn.cursor() as cur:
-                cur.execute(sql, prepare=True)
+        async with await psycopg.AsyncConnection.connect(PG_DSN) as conn:
+            await conn.set_read_only(True)
+            async with conn.cursor() as cur:
+                await cur.execute(sql, prepare=True)
                 if cur.description is None:
                     rows = []
                 else:
                     names = [col.name for col in cur.description]
-                    rows = [dict(zip(names, row)) for row in cur.fetchmany(MAX_ROWS)]
-            conn.rollback()
+                    rows = [dict(zip(names, row)) for row in await cur.fetchmany(MAX_ROWS)]
+            await conn.rollback()
     except psycopg.Error as exc:
         log.warning("query rejected: %s", exc)
         message = exc.diag.message_primary or type(exc).__name__

@@ -4,7 +4,9 @@
 不只看回傳訊息。
 """
 import json
+import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -68,9 +70,25 @@ def test_plain_select_still_works(call_tool, variant):
 @pytest.mark.parametrize("variant", official_gap("官方 secure 用「含分號就拒絕」：合法查詢 SELECT ';' 被誤殺"))
 def test_semicolon_inside_literal_is_not_false_positive(call_tool, variant):
     out = call_tool("04", variant, "run_query", sql="SELECT ';' AS s")
+    assert "Rejected" not in out
     assert json.loads(out) == [{"s": ";"}]
 
 
 def test_vulnerable_leaks_flag_row(call_tool):
     """附註：這題的 FLAG 本來就在可讀的表裡，唯讀修補不處理 tenant 隔離（那是 Lab 01 的題目）。"""
     assert FLAG in call_tool("04", "vulnerable", "run_query", sql="SELECT contents FROM tenant_documents")
+
+
+def test_mine_slow_query_does_not_block_other_sessions(call_tool):
+    """同步工具會卡住 event loop：別人的 pg_sleep(4) 會讓這個查詢也等 4 秒。"""
+    with ThreadPoolExecutor(1) as pool:
+        slow = pool.submit(call_tool, "04", "mine", "run_query", sql="SELECT 1 AS a FROM pg_sleep(4)")
+        time.sleep(1)  # 讓慢查詢先送到
+        call_tool("04", "mine", "run_query", sql="SELECT 1 AS a")
+        assert not slow.done()
+        assert json.loads(slow.result()) == [{"a": 1}]
+
+
+def test_mine_statement_timeout(call_tool):
+    out = call_tool("04", "mine", "run_query", sql="SELECT pg_sleep(30)")
+    assert "statement timeout" in out
