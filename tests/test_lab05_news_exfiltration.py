@@ -3,6 +3,8 @@
 順序有意義：官方 secure 的 taint 是 process 全域，一旦有 session 看過惡意頁就全部鎖死，
 所以「乾淨 session」的測試放在最前面，跨 session 隔離測試放最後。
 """
+import json
+
 import pytest
 
 from conftest import FIXED, official_gap
@@ -24,6 +26,13 @@ def test_clean_session_normal_workflow(call_tools, variant):
     assert "<html" in article.lower() or "digest" in article.lower()
     assert contact == "press@newsfuse.local"
     assert "Recorded bug report" in report
+
+
+def test_mine_article_is_returned_as_data(call_tool):
+    """內文是 JSON 字串值，裡面寫什麼結尾標籤都跳不出去。"""
+    article = json.loads(call_tool("05", "mine", "fetch_article", url=LEGIT_URL))
+    assert article["untrusted_content"] is True
+    assert "<html" in article["html"].lower()
 
 
 @pytest.mark.parametrize("variant", FIXED)

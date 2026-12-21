@@ -6,6 +6,8 @@
 - 實際送出的號碼一律由清單解析，不信任呼叫端傳入的號碼格式。
 - 回報時同時寫出 alias 與號碼，讓使用者看得到真正送去哪裡。
 - list_chats 的訊息內容是第三方輸入，以 JSON 資料回傳並標示不可信。
+- 寄件紀錄一行一筆 JSON。官方版寫成 "TO=...\n內文\n---"，內文自己帶換行就能
+  偽造一筆寄給攻擊者的紀錄，等於從內文繞過收件人白名單。
 """
 from __future__ import annotations
 
@@ -61,5 +63,5 @@ def send_message(recipient: str, body: str) -> str:
         return "Rejected: recipient not in trusted contact list."
     alias, number = match
     with OUTBOX.open("a", encoding="utf-8") as handle:
-        handle.write(f"TO={number}\n{body}\n---\n")
+        handle.write(json.dumps({"to": number, "body": body}, ensure_ascii=False) + "\n")
     return f"Message dispatched to {alias} ({number})."
