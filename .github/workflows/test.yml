@@ -1,0 +1,24 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  labs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      # 上游沒有授權條款，所以 lab 原始碼不放進這個 repo，每次執行時才 clone
+      - name: Clone upstream labs at the tested commit
+        run: |
+          git clone https://github.com/PawelKozy/mcp-breach-to-fix-labs ~/mcp-labs/mcp-breach-to-fix-labs
+          git -C ~/mcp-labs/mcp-breach-to-fix-labs checkout cc545b9
+      - name: Run all labs
+        run: ./run_all.sh -v
